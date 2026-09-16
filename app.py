@@ -40,6 +40,11 @@ st.markdown("""
     @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&family=Pretendard:wght@400;500;600;700;800&display=swap');
 
     /* 기본 레이아웃 & 사이버 배경 그리드 */
+    html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+        background-color: #030712 !important;
+        color: #f1f5f9 !important;
+    }
+
     .stApp {
         background-color: #030712 !important;
         background-image: 
@@ -47,8 +52,62 @@ st.markdown("""
             linear-gradient(90deg, rgba(56, 189, 248, 0.03) 1px, transparent 1px),
             radial-gradient(circle at 50% 0%, rgba(30, 58, 138, 0.18) 0%, transparent 70%);
         background-size: 32px 32px, 32px 32px, 100% 100%;
-        color: #f1f5f9;
+        color: #f1f5f9 !important;
         font-family: 'Pretendard', -apple-system, sans-serif;
+    }
+
+    /* 전역 텍스트 색상 강제 (OS/브라우저 라이트 모드 방어) */
+    [data-testid="stMarkdownContainer"], 
+    [data-testid="stMarkdownContainer"] p, 
+    [data-testid="stMarkdownContainer"] span, 
+    [data-testid="stMarkdownContainer"] div,
+    [data-testid="stMarkdownContainer"] li,
+    [data-testid="stMarkdownContainer"] h1,
+    [data-testid="stMarkdownContainer"] h2,
+    [data-testid="stMarkdownContainer"] h3,
+    [data-testid="stMarkdownContainer"] h4,
+    [data-testid="stMarkdownContainer"] h5,
+    [data-testid="stMarkdownContainer"] h6,
+    [data-testid="stMarkdownContainer"] strong {
+        color: #f1f5f9 !important;
+    }
+
+    /* 인풋 & 드롭다운 팝업 전역 색상 강제 */
+    input, textarea, 
+    div[data-baseweb="input"] input,
+    div[data-baseweb="select"] input,
+    div[data-baseweb="select"] span,
+    div[data-baseweb="select"] div {
+        color: #f1f5f9 !important;
+    }
+
+    div[data-baseweb="popover"],
+    div[data-baseweb="menu"],
+    ul[role="listbox"],
+    li[role="option"] {
+        background-color: #090e1c !important;
+        color: #f1f5f9 !important;
+    }
+    li[role="option"]:hover,
+    li[role="option"][aria-selected="true"] {
+        background-color: #1e293b !important;
+        color: #38bdf8 !important;
+    }
+
+    /* 라디오 버튼 & 체크박스 텍스트 */
+    div[data-testid="stRadio"] label,
+    div[data-testid="stRadio"] label p,
+    div[data-testid="stRadio"] label span,
+    div[data-testid="stCheckbox"] label,
+    div[data-testid="stCheckbox"] label p,
+    div[data-testid="stCheckbox"] label span {
+        color: #cbd5e1 !important;
+    }
+
+    [data-testid="stExpander"] details summary,
+    [data-testid="stExpander"] details summary p,
+    [data-testid="stExpander"] details summary span {
+        color: #e2e8f0 !important;
     }
 
     /* 상단 헤더 & 메뉴 설정 */
