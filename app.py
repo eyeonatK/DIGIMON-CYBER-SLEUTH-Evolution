@@ -1015,6 +1015,63 @@ def render_digimon_details_component(mon):
     full_html = f'<div style="padding:4px 2px;">{meta_html}{stats_table_html}{sig_html}{inherit_html}{guide_html}</div>'
     st.markdown(full_html, unsafe_allow_html=True)
 
+# --- 9-1. 진행 체크리스트 (경로 고정) ---
+def pin_route(start, target, path):
+    st.session_state.pin_seq = st.session_state.get("pin_seq", 0) + 1
+    st.session_state.pinned_route = {
+        "id": st.session_state.pin_seq, "rev": 0, "start": start, "target": target,
+        "steps": [list(step) for step in path[1:]],  # [mon, 'Evolve'|'Devolve', cost], 출발 지점 제외
+        "done": [False] * (len(path) - 1),
+    }
+
+def unpin_route():
+    st.session_state.pop("pinned_route", None)
+
+def clear_pinned_checks():
+    pr = st.session_state.get("pinned_route")
+    if pr:
+        pr["done"] = [False] * len(pr["steps"])
+        pr["rev"] += 1  # 새 체크박스 키를 써서 화면의 체크도 함께 지움
+
+def on_pin_check(i, key):
+    pr = st.session_state.get("pinned_route")
+    if pr and i < len(pr["done"]):
+        pr["done"][i] = bool(st.session_state.get(key))
+
+def pinned_step_label(i, mon, move):
+    name = KO_NAME_DICT.get(mon, mon) if st.session_state.lang == "KO" else mon
+    label = f"{i + 1:02d} {'▲' if move == 'Evolve' else '▼'} {name}"
+    if move == "Evolve":
+        reqs = core.format_requirements(core.evolution_requirements(mon, req_map))
+        if reqs:
+            label += f" — {reqs}"
+    return label
+
+def render_pinned_route():
+    pr = st.session_state.get("pinned_route")
+    if not pr or not pr["steps"]:
+        return
+    steps, done = pr["steps"], pr["done"]
+    n_done = sum(done)
+    with st.container(border=True):
+        st.markdown(f"<div style='font-family:Orbitron; font-size:0.75rem; font-weight:800; color:#fbbf24; letter-spacing:1px;'>{L['pinned_title']}</div>", unsafe_allow_html=True)
+        st.progress(n_done / len(steps), text=L["pinned_progress"].format(done=n_done, total=len(steps)))
+        nxt = core.next_open_step(done)
+        if nxt is None:
+            st.success(L["pinned_done"])
+        else:
+            st.markdown(f"<div style='font-size:0.85rem; font-weight:700; color:#67e8f9;'>{L['pinned_next'].format(step=pinned_step_label(nxt, *steps[nxt][:2]))}</div>", unsafe_allow_html=True)
+        for i, (mon, move, _cost) in enumerate(steps):
+            key = f"pin_chk_{pr['id']}_{pr['rev']}_{i}"
+            st.checkbox(pinned_step_label(i, mon, move), value=done[i], key=key, on_change=on_pin_check, args=(i, key))
+        b1, b2 = st.columns(2)
+        with b1:
+            st.button(L["pinned_reset_btn"], key="pin_clear_btn", on_click=clear_pinned_checks, use_container_width=True)
+        with b2:
+            st.button(L["unpin_route_btn"], key="pin_unpin_btn", on_click=unpin_route, use_container_width=True)
+        if (pr["start"], pr["target"]) != (st.session_state.start_mon, st.session_state.target_mon):
+            st.caption(L["pinned_differs"])
+
 # --- 10. 메인 배너 ---
 if not OVERLAY:
     st.markdown(f"""
@@ -1038,6 +1095,8 @@ tab_router, tab_digi, tab_skill = st.tabs(tab_labels)
 # TAB 1: 🔀 진화/퇴화 경로 탐색 (Evolution Router)
 # ==============================================================================
 with tab_router:
+    render_pinned_route()
+
     col_start, col_swap, col_target = st.columns([10, 1.8, 10], vertical_alignment="center")
 
     start_idx = digimon_list.index(st.session_state.start_mon) if st.session_state.start_mon in digimon_list else 0
@@ -1117,6 +1176,12 @@ with tab_router:
                 </div>
             </div>
             """, unsafe_allow_html=True)
+
+            # 경로 고정 버튼 (이미 같은 경로가 고정돼 있으면 숨김)
+            pinned = st.session_state.get("pinned_route")
+            if not pinned or (pinned["start"], pinned["target"]) != (start_mon, target_mon):
+                st.button(L["pin_route_btn"], key="pin_route_btn", on_click=pin_route,
+                          args=(start_mon, target_mon, path_opt), use_container_width=True)
 
             # 타임라인 카드 및 스펙/스킬 확장 렌더링
             for idx, (mon, move, c) in enumerate(path_opt):

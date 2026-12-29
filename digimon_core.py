@@ -305,6 +305,25 @@ def evolution_requirements(mon, req_map):
     return items
 
 
+def format_requirements(items):
+    """[('Level', '30'), ('ATK', '120'), ('REQ', 'x')] -> 'LV 30 · ATK 120 · x'."""
+    out = []
+    for k, v in items:
+        if k == 'REQ':
+            out.append(v)
+        else:
+            out.append(f"{'LV' if k == 'Level' else k} {v}")
+    return " · ".join(out)
+
+
+def next_open_step(done):
+    """Index of the first unchecked step in done (list of bools), or None if all are checked."""
+    for i, d in enumerate(done):
+        if not d:
+            return i
+    return None
+
+
 # --- 스킬 검색 ---
 def expand_ko_query(query):
     """Replace Korean keywords in a lower-cased query with their English words."""

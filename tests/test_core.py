@@ -83,6 +83,20 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(core.evolution_requirements('missing', req_map), [])
 
 
+class TestChecklistHelpers(unittest.TestCase):
+    def test_format_requirements(self):
+        self.assertEqual(core.format_requirements([]), "")
+        self.assertEqual(core.format_requirements([('Level', '30'), ('ATK', '120'), ('CAM', '50%'), ('REQ', 'Item: X')]),
+                         "LV 30 · ATK 120 · CAM 50% · Item: X")
+
+    def test_next_open_step(self):
+        self.assertEqual(core.next_open_step([]), None)
+        self.assertEqual(core.next_open_step([True, True]), None)
+        self.assertEqual(core.next_open_step([False, True]), 0)
+        self.assertEqual(core.next_open_step([True, False, False]), 1)
+        self.assertEqual(core.next_open_step([True, False, True]), 1)  # an unchecked step in the middle counts
+
+
 class TestFindOptimalPath(unittest.TestCase):
     def path(self, s, t, blocked=None):
         return core.find_optimal_path(DATA.graph, s, t, DATA.stage_map, DATA.req_map, blocked)

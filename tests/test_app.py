@@ -7,13 +7,15 @@ from streamlit.testing.v1 import AppTest
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
 
 
-def run_app(lang="EN", overlay=None, blocked=None):
+def run_app(lang="EN", overlay=None, blocked=None, pinned=None):
     # Only the first run is used: AppTest fails re-running this app because it cannot
     # re-read selectboxes that use format_func ("'WarGreymon' is not in list").
     at = AppTest.from_file(APP, default_timeout=120)
     at.session_state.lang = lang
     if blocked is not None:
         at.session_state.blocked_list = list(blocked)
+    if pinned is not None:
+        at.session_state.pinned_route = pinned
     if overlay is not None:
         at.query_params["overlay"] = overlay
     at.run()
@@ -47,6 +49,34 @@ class TestAppRuns(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertNotIn(first[0], ban_names(at))
         self.assertEqual(len([b for b in at.button if b.key and b.key.startswith("unban_sb_")]), 1)
+
+    def pinned(self, start, target, done):
+        import digimon_core as core
+        d = core.load_all_data()
+        _, path = core.find_optimal_path(d.graph, start, target, d.stage_map, d.req_map)
+        steps = [list(p) for p in path[1:]]
+        return {"id": 1, "rev": 0, "start": start, "target": target, "steps": steps,
+                "done": done(len(steps))}
+
+    def test_pinned_checklist(self):
+        pr = self.pinned("Keramon", "Angewomon", lambda n: [True] + [False] * (n - 1))
+        for overlay in (None, "1"):
+            with self.subTest(overlay=overlay):
+                at = run_app("EN", overlay, pinned=pr)
+                self.assertFalse(at.exception, at.exception)
+                checks = [c for c in at.checkbox if c.key and c.key.startswith("pin_chk_")]
+                self.assertEqual(len(checks), len(pr["steps"]))
+                self.assertEqual([c.value for c in checks], pr["done"])
+                self.assertTrue(any("Next step: 02" in m.value for m in at.markdown))
+                self.assertNotIn("pin_route_btn", [b.key for b in at.button])  # same route: no pin button
+
+    def test_pinned_all_done_and_differs(self):
+        pr = self.pinned("Agumon", "Greymon", lambda n: [True] * n)
+        at = run_app("KO", "1", pinned=pr)
+        self.assertFalse(at.exception, at.exception)
+        self.assertTrue(at.success)                                    # target reached message
+        self.assertTrue(any("다릅니다" in c.value for c in at.caption))  # differs from current start/target
+        self.assertIn("pin_route_btn", [b.key for b in at.button])     # current route can be pinned
 
 
 if __name__ == "__main__":
