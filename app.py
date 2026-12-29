@@ -6,11 +6,14 @@ import digimon_core as core
 from digimon_core import BASE_DIR, find_optimal_path, portrait_slug, filter_skills, load_json
 
 # --- 1. 기본 페이지 설정 ---
+# ?overlay=1 : 게임 위에 띄우는 좁은 창용 화면 (overlay.py가 이 주소로 엽니다)
+OVERLAY = str(st.query_params.get("overlay", "")).strip().lower() in ("1", "true", "yes", "on")
+
 st.set_page_config(
     page_title="DIGIMON STORY: CYBER SLEUTH // EVOLUTION & FIELD GUIDE",
     page_icon="⚡",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="centered" if OVERLAY else "wide",
+    initial_sidebar_state="collapsed" if OVERLAY else "expanded"
 )
 
 # --- 2. 다국어 사전 파일 로드 (locales.json & digimon_names_ko.json) ---
@@ -732,6 +735,53 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# --- 3-1. 오버레이 모드 전용 CSS (좁은 창, 촘촘한 배치) ---
+if OVERLAY:
+    st.markdown("""
+<style>
+    header[data-testid="stHeader"], [data-testid="stSidebar"], [data-testid="stExpandSidebarButton"],
+    [data-testid="stSidebarCollapseButton"], [data-testid="stToolbar"] {
+        display: none !important;
+    }
+    .main .block-container, [data-testid="stMainBlockContainer"] {
+        padding: 1rem 0.6rem 2rem 0.6rem !important;
+        max-width: 100% !important;
+    }
+    /* 좁은 창에서도 열(column)을 세로로 쌓지 않고 가로 배치 유지 */
+    [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.4rem !important; }
+    [data-testid="stColumn"] { min-width: 0 !important; }
+    .overlay-title {
+        font-family: 'Orbitron', monospace; font-size: 0.72rem; font-weight: 800;
+        letter-spacing: 1.5px; color: #38bdf8; margin: 0 0 4px 2px;
+    }
+    .stTabs [data-baseweb="tab-list"] { gap: 2px; padding: 3px; margin-bottom: 8px; }
+    .stTabs [data-baseweb="tab"] { font-size: 0.68rem !important; padding: 5px 7px !important; letter-spacing: 0; }
+    .telemetry-board { padding: 6px 8px; margin: 6px 0 8px 0; gap: 6px; grid-template-columns: repeat(3, 1fr); }
+    .tele-item { padding-left: 6px; }
+    .tele-title { font-size: 0.55rem; letter-spacing: 0; }
+    .tele-val { font-size: 0.9rem; }
+    .node-card { padding: 6px 8px; gap: 8px; border-radius: 8px; }
+    .node-idx { width: 22px; font-size: 0.68rem; letter-spacing: 0; white-space: nowrap; }
+    .node-card > div:last-child { white-space: nowrap; font-size: 0.62rem !important; }
+    [data-testid="stVerticalBlock"] { gap: 0.5rem !important; }
+    [data-testid="stExpander"] details summary { padding: 2px 8px !important; min-height: 0 !important; }
+    [data-testid="stExpander"] details summary p { font-size: 0.68rem !important; }
+    [data-testid="stExpander"] details { border-radius: 6px !important; }
+    .digi-thumb-wrap { width: 34px; height: 34px; border-radius: 7px; }
+    .mon-name-main { font-size: 0.9rem; }
+    .mon-name-en { font-size: 0.68rem; margin-left: 4px; }
+    .action-tag { font-size: 0.6rem !important; padding: 1px 5px !important; }
+    .hud-badge { font-size: 0.6rem !important; padding: 1px 5px !important; }
+    .stat-bar { gap: 3px; margin-top: 3px; }
+    .stat-pill { font-size: 0.62rem !important; }
+    .circuit-link { height: 8px !important; margin: 0 !important; }
+    .swap-btn-wrap button { margin-top: 24px !important; height: 38px !important; padding: 0 !important; }
+    .stButton button { padding: 2px 6px !important; min-height: 32px !important; font-size: 0.75rem !important; }
+    .profile-hero-card { padding: 10px !important; gap: 10px !important; }
+    .profile-portrait { width: 64px !important; height: 64px !important; }
+</style>
+""", unsafe_allow_html=True)
+
 # --- 4. 세션 상태 기본값 초기화 ---
 if 'lang' not in st.session_state:
     st.session_state.lang = "EN"
@@ -775,12 +825,19 @@ def reset_blocked():
     st.session_state.blocked_list = []
 
 # --- 8. 사이드바 구성 (언어, 필터, 차단 목록) ---
+# 오버레이 모드에서는 사이드바 대신 화면 맨 위 접이식 ⚙ 패널에 같은 내용을 넣습니다.
+if OVERLAY:
+    st.markdown("<div class='overlay-title'>⚡ CYBER SLEUTH // OVERLAY</div>", unsafe_allow_html=True)
+    side = st.expander(LOCALE_TEXT.get(st.session_state.lang, LOCALE_TEXT["EN"]).get("overlay_settings", "⚙ Settings"))
+else:
+    side = st.sidebar
+
 def on_lang_change():
     val = st.session_state.get("lang_radio_widget", "English (EN)")
     st.session_state.lang = "KO" if "KO" in val else "EN"
 
 cur_lang_idx = 0 if st.session_state.lang == "KO" else 1
-st.sidebar.radio(
+side.radio(
     "🌐 LANGUAGE",
     ["한국어 (KO)", "English (EN)"],
     index=cur_lang_idx,
@@ -791,8 +848,8 @@ st.session_state.lang = "KO" if "KO" in st.session_state.get("lang_radio_widget"
 L = LOCALE_TEXT.get(st.session_state.lang, LOCALE_TEXT["EN"])
 
 # 라우터 필터 (Hacker's Memory 조건 필터만 유지)
-st.sidebar.markdown(f"<div style='font-family:Orbitron; font-size:0.85rem; font-weight:800; color:#38bdf8; letter-spacing:1px; margin-top:16px;'>{L['filter_title']}</div>", unsafe_allow_html=True)
-exclude_hm = st.sidebar.checkbox(L['filter_exclude_hm'], value=st.session_state.exclude_hm, key='exclude_hm_cb')
+side.markdown(f"<div style='font-family:Orbitron; font-size:0.85rem; font-weight:800; color:#38bdf8; letter-spacing:1px; margin-top:16px;'>{L['filter_title']}</div>", unsafe_allow_html=True)
+exclude_hm = side.checkbox(L['filter_exclude_hm'], value=st.session_state.exclude_hm, key='exclude_hm_cb')
 st.session_state.exclude_hm = exclude_hm
 
 # 필터 적용된 디지몬 목록 (NX는 제외)
@@ -815,15 +872,15 @@ def set_target_digimon(mon):
     st.session_state.target_mon = mon
 
 # 사이드바 차단 목록 (퇴화 우회용)
-st.sidebar.markdown(f"<div style='font-family:Orbitron; font-size:0.85rem; font-weight:800; color:#38bdf8; letter-spacing:1px; margin-top:20px;'>{L['sidebar_title']}</div>", unsafe_allow_html=True)
-st.sidebar.markdown(f"<div style='font-size:0.75rem; color:#64748b; margin-bottom:12px;'>{L['sidebar_desc']}</div>", unsafe_allow_html=True)
+side.markdown(f"<div style='font-family:Orbitron; font-size:0.85rem; font-weight:800; color:#38bdf8; letter-spacing:1px; margin-top:20px;'>{L['sidebar_title']}</div>", unsafe_allow_html=True)
+side.markdown(f"<div style='font-size:0.75rem; color:#64748b; margin-bottom:12px;'>{L['sidebar_desc']}</div>", unsafe_allow_html=True)
 
 if st.session_state.blocked_list:
     for b_mon in list(st.session_state.blocked_list):
         b_name = f"{KO_NAME_DICT.get(b_mon, b_mon)}" if st.session_state.lang == "KO" else b_mon
         b_img = get_digimon_img_data(b_mon)
         
-        sb1, sb2 = st.sidebar.columns([4, 2])
+        sb1, sb2 = side.columns([4, 2])
         with sb1:
             st.markdown(
                 f"<div class='ban-item-card'>"
@@ -835,12 +892,17 @@ if st.session_state.blocked_list:
         with sb2:
             st.button(L["unban_btn"], key=f"unban_sb_{b_mon}", on_click=unban_digimon, args=(b_mon,), use_container_width=True)
             
-    st.sidebar.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
-    st.sidebar.button(L["reset_btn"], on_click=reset_blocked, use_container_width=True)
+    side.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+    side.button(L["reset_btn"], on_click=reset_blocked, use_container_width=True)
 else:
-    st.sidebar.info(L["sidebar_empty"])
+    side.info(L["sidebar_empty"])
 
 # --- 9. 공통 헬퍼 함수 ---
+def specs_label(name):
+    return f"📊 {L['specs_short']}" if OVERLAY else f"📊 {name} // {L['specs_expander']}"
+
+EVO_COLS = 2 if OVERLAY else 4  # 도감 진화 계통도 한 줄 카드 수
+
 def format_mon_display(mon):
     if st.session_state.lang == "KO":
         ko = KO_NAME_DICT.get(mon, mon)
@@ -954,18 +1016,20 @@ def render_digimon_details_component(mon):
     st.markdown(full_html, unsafe_allow_html=True)
 
 # --- 10. 메인 배너 ---
-st.markdown(f"""
-<div class="cyber-banner">
-    <div class="cyber-title">{L['sys_title']}</div>
-    <div class="cyber-sub">{L['sys_sub']}</div>
-</div>
-""", unsafe_allow_html=True)
+if not OVERLAY:
+    st.markdown(f"""
+    <div class="cyber-banner">
+        <div class="cyber-title">{L['sys_title']}</div>
+        <div class="cyber-sub">{L['sys_sub']}</div>
+    </div>
+    """, unsafe_allow_html=True)
 
 # --- 11. 메인 상단 3대 메뉴 탭 ---
+_nav_sfx = "_short" if OVERLAY else ""
 tab_labels = [
-    f"🔀 {L['nav_router']}",
-    f"📖 {L['nav_digimon_search']}",
-    f"⚡ {L['nav_skill_search']}"
+    f"🔀 {L['nav_router' + _nav_sfx]}",
+    f"📖 {L['nav_digimon_search' + _nav_sfx]}",
+    f"⚡ {L['nav_skill_search' + _nav_sfx]}"
 ]
 
 tab_router, tab_digi, tab_skill = st.tabs(tab_labels)
@@ -1112,7 +1176,7 @@ with tab_router:
                         f'</div>'
                     )
                     st.markdown(card_html, unsafe_allow_html=True)
-                    with st.expander(f"📊 {d_name} // {L['specs_expander']}"):
+                    with st.expander(specs_label(d_name)):
                         render_digimon_details_component(mon)
 
                 # 1번 이후: 진화 / 퇴화 카드
@@ -1171,11 +1235,11 @@ with tab_router:
                         )
                         st.markdown(card_html, unsafe_allow_html=True)
 
-                    with st.expander(f"📊 {d_name} // {L['specs_expander']}"):
+                    with st.expander(specs_label(d_name)):
                         render_digimon_details_component(mon)
 
         else:
-            st.error(L["no_path"])
+            st.error(L["no_path_overlay"] if OVERLAY else L["no_path"])
 
 
 # ==============================================================================
@@ -1260,7 +1324,7 @@ with tab_digi:
     st.markdown(f"<div style='font-family:Orbitron; font-size:0.85rem; font-weight:800; color:#38bdf8; letter-spacing:1px; margin-top:14px;'>{L['evo_from_title']}</div>", unsafe_allow_html=True)
     evo_from_list = evo_from_map.get(selected_mon, [])
     if evo_from_list:
-        cols_from = st.columns(min(len(evo_from_list), 4))
+        cols_from = st.columns(min(len(evo_from_list), EVO_COLS))
         for i, p_mon in enumerate(evo_from_list):
             with cols_from[i % len(cols_from)]:
                 p_img = get_digimon_img_data(p_mon)
@@ -1285,7 +1349,7 @@ with tab_digi:
     st.markdown(f"<div style='font-family:Orbitron; font-size:0.85rem; font-weight:800; color:#10b981; letter-spacing:1px; margin-top:18px;'>{L['evo_to_title']}</div>", unsafe_allow_html=True)
     evo_to_list = evo_to_map.get(selected_mon, [])
     if evo_to_list:
-        cols_to = st.columns(min(len(evo_to_list), 4))
+        cols_to = st.columns(min(len(evo_to_list), EVO_COLS))
         for i, n_mon in enumerate(evo_to_list):
             with cols_to[i % len(cols_to)]:
                 n_img = get_digimon_img_data(n_mon)
@@ -1321,10 +1385,16 @@ with tab_digi:
 # TAB 3: ⚡ 스킬 & 계승 검색 (Skill & Inheritance Planner)
 # ==============================================================================
 with tab_skill:
-    st.markdown(f"<div style='font-size:0.82rem; color:#94a3b8; margin-bottom:14px;'>{L['skill_mech_desc']}</div>", unsafe_allow_html=True)
+    if not OVERLAY:
+        st.markdown(f"<div style='font-size:0.82rem; color:#94a3b8; margin-bottom:14px;'>{L['skill_mech_desc']}</div>", unsafe_allow_html=True)
     
-    # 1. 스킬 필터 툴바
-    sk_col1, sk_col2, sk_col3, sk_col4, sk_col5 = st.columns([3.2, 1.9, 1.8, 1.8, 2.3], vertical_alignment="top")
+    # 1. 스킬 필터 툴바 (오버레이: 검색창 한 줄 + 필터 2x2)
+    if OVERLAY:
+        sk_col1 = st.container()
+        sk_col2, sk_col3 = st.columns(2)
+        sk_col4, sk_col5 = st.columns(2)
+    else:
+        sk_col1, sk_col2, sk_col3, sk_col4, sk_col5 = st.columns([3.2, 1.9, 1.8, 1.8, 2.3], vertical_alignment="top")
     
     with sk_col1:
         search_sk_query = st.text_input(
@@ -1458,14 +1528,24 @@ with tab_skill:
                 t_stg_cls = get_stage_cls(t['stage'])
                 t_attr_cls = get_attr_cls(t['attr'])
                 
-                t_col1, t_col2, t_col3, t_col4 = st.columns([5, 2, 2.2, 2.2], vertical_alignment="center")
+                lv_badge_html = f"<span class='learn-lv-badge'>Lv. {t_lv:02d}</span>"
+                if OVERLAY:
+                    # 좁은 창: 습득 레벨은 이름 줄에, 버튼은 아이콘만 (설명은 마우스를 올리면 표시)
+                    t_col1, t_col3, t_col4 = st.columns([6, 1.1, 1.1], vertical_alignment="center")
+                    t_col2 = None
+                    view_label, target_label = "📖", "🎯"
+                    name_lv_html = f" {lv_badge_html}"
+                else:
+                    t_col1, t_col2, t_col3, t_col4 = st.columns([5, 2, 2.2, 2.2], vertical_alignment="center")
+                    view_label, target_label = L["btn_view_digimon"], L["btn_set_target"]
+                    name_lv_html = ""
                 
                 with t_col1:
                     st.markdown(f"""
                     <div style="display:flex; align-items:center; gap:12px;">
                         <img src="{t_img}" style="width:42px; height:42px; border-radius:8px; background:#090e1c; border:1px solid rgba(56,189,248,0.3);" onerror="this.onerror=null;this.src='{fallback_svg}';">
                         <div>
-                            <div style="font-size:0.92rem; font-weight:700; color:#ffffff;">{t_name} <span style="font-size:0.75rem; color:#94a3b8;">{t_sub}</span></div>
+                            <div style="font-size:0.92rem; font-weight:700; color:#ffffff;">{t_name} <span style="font-size:0.75rem; color:#94a3b8;">{t_sub}</span>{name_lv_html}</div>
                             <div style="display:flex; gap:4px; margin-top:2px;">
                                 <span class="hud-badge {t_stg_cls}">{t_stg}</span>
                                 <span class="hud-badge {t_attr_cls}">{t_attr}</span>
@@ -1475,16 +1555,17 @@ with tab_skill:
                     </div>
                     """, unsafe_allow_html=True)
                     
-                with t_col2:
-                    st.markdown(f"<div style='text-align:center;'><span class='learn-lv-badge'>Lv. {t_lv:02d}</span></div>", unsafe_allow_html=True)
+                if t_col2 is not None:
+                    with t_col2:
+                        st.markdown(f"<div style='text-align:center;'>{lv_badge_html}</div>", unsafe_allow_html=True)
                     
                 with t_col3:
-                    if st.button(L["btn_view_digimon"], key=f"view_digi_{t_mon}_{t_idx}", use_container_width=True):
+                    if st.button(view_label, key=f"view_digi_{t_mon}_{t_idx}", help=L["btn_view_digimon"], use_container_width=True):
                         st.session_state.selected_digi_search = t_mon
                         st.info(L["msg_view_digi_info"].format(name=t_name, nav=L['nav_digimon_search']))
                         
                 with t_col4:
-                    if st.button(L["btn_set_target"], key=f"set_route_{t_mon}_{t_idx}", on_click=set_target_digimon, args=(t_mon,), use_container_width=True):
+                    if st.button(target_label, key=f"set_route_{t_mon}_{t_idx}", help=L["btn_set_target"], on_click=set_target_digimon, args=(t_mon,), use_container_width=True):
                         st.success(L["msg_set_target_success"].format(name=t_name, nav=L['nav_router']))
                         
                 st.markdown("<div style='height:1px; background:rgba(56,189,248,0.1); margin:4px 0 10px 0;'></div>", unsafe_allow_html=True)
