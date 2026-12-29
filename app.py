@@ -871,6 +871,9 @@ def set_start_digimon(mon):
 def set_target_digimon(mon):
     st.session_state.target_mon = mon
 
+def set_guide_digimon(mon):
+    st.session_state.selected_digi_search = mon
+
 # 사이드바 차단 목록 (퇴화 우회용)
 side.markdown(f"<div style='font-family:Orbitron; font-size:0.85rem; font-weight:800; color:#38bdf8; letter-spacing:1px; margin-top:20px;'>{L['sidebar_title']}</div>", unsafe_allow_html=True)
 side.markdown(f"<div style='font-size:0.75rem; color:#64748b; margin-bottom:12px;'>{L['sidebar_desc']}</div>", unsafe_allow_html=True)
@@ -1329,12 +1332,20 @@ with tab_digi:
         else:
             return f"{num_str}{mon}"
 
+    # 키에 현재 선택값을 넣어 버튼으로 바꾼 선택이 바로 반영되게 함 (경로 탭 셀렉트박스와 같은 방식)
+    guide_sb_key = f"digi_search_guide_sb_{st.session_state.selected_digi_search}_{st.session_state.lang}"
+
+    def on_guide_select_change(key=guide_sb_key):
+        if key in st.session_state:
+            st.session_state.selected_digi_search = st.session_state[key]
+
     selected_mon = st.selectbox(
         "SELECT DIGIMON",
         guide_digimon_list,
         index=cur_idx,
         format_func=format_mon_guide,
-        key="digi_search_guide_sb"
+        key=guide_sb_key,
+        on_change=on_guide_select_change
     )
     st.session_state.selected_digi_search = selected_mon
 
@@ -1405,9 +1416,7 @@ with tab_digi:
                     </div>
                 </div>
                 """, unsafe_allow_html=True)
-                if st.button(f"🔍 {p_name}", key=f"goto_from_{p_mon}_{i}", use_container_width=True):
-                    st.session_state.selected_digi_search = p_mon
-                    st.rerun()
+                st.button(f"🔍 {p_name}", key=f"goto_from_{p_mon}_{i}", on_click=set_guide_digimon, args=(p_mon,), use_container_width=True)
     else:
         st.info(L["no_evo_from"])
 
@@ -1434,9 +1443,7 @@ with tab_digi:
                     </div>
                 </div>
                 """, unsafe_allow_html=True)
-                if st.button(f"🔍 {n_name}", key=f"goto_to_{n_mon}_{i}", use_container_width=True):
-                    st.session_state.selected_digi_search = n_mon
-                    st.rerun()
+                st.button(f"🔍 {n_name}", key=f"goto_to_{n_mon}_{i}", on_click=set_guide_digimon, args=(n_mon,), use_container_width=True)
     else:
         st.info(L["no_evo_to"])
 
@@ -1625,8 +1632,7 @@ with tab_skill:
                         st.markdown(f"<div style='text-align:center;'>{lv_badge_html}</div>", unsafe_allow_html=True)
                     
                 with t_col3:
-                    if st.button(view_label, key=f"view_digi_{t_mon}_{t_idx}", help=L["btn_view_digimon"], use_container_width=True):
-                        st.session_state.selected_digi_search = t_mon
+                    if st.button(view_label, key=f"view_digi_{t_mon}_{t_idx}", help=L["btn_view_digimon"], on_click=set_guide_digimon, args=(t_mon,), use_container_width=True):
                         st.info(L["msg_view_digi_info"].format(name=t_name, nav=L['nav_digimon_search']))
                         
                 with t_col4:
