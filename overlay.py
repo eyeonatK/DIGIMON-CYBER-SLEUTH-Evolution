@@ -22,6 +22,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -30,11 +31,14 @@ import urllib.request
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_PATH = os.path.join(BASE_DIR, "app.py")
 SETTINGS_PATH = os.path.join(os.path.expanduser("~"), ".cybersleuth_overlay.json")
+# Streamlit's output goes to a file: an unread pipe could fill up and freeze the app
+LOG_PATH = os.path.join(tempfile.gettempdir(), "cybersleuth_overlay_streamlit.log")
 WINDOW_TITLE = "Cyber Sleuth Overlay"
 IS_WINDOWS = sys.platform == "win32"
 
 DEFAULTS = {"width": 440, "height": 860, "x": None, "y": None, "opacity": 0.92}
 OPACITY_MIN, OPACITY_MAX, OPACITY_STEP = 0.3, 1.0, 0.1
+MIN_W, MIN_H = 320, 300  # smallest window size
 
 # Virtual-key codes / modifiers for RegisterHotKey
 MODS = {"ctrl": 0x0002, "shift": 0x0004, "alt": 0x0001, "win": 0x0008}
@@ -59,8 +63,8 @@ def load_settings(path=SETTINGS_PATH):
                     settings[k] = saved[k]
     except (OSError, ValueError):
         pass
-    settings["width"] = max(320, int(settings["width"]))
-    settings["height"] = max(300, int(settings["height"]))
+    settings["width"] = max(MIN_W, int(settings["width"]))
+    settings["height"] = max(MIN_H, int(settings["height"]))
     settings["opacity"] = clamp_opacity(settings["opacity"])
     return settings
 
@@ -79,6 +83,38 @@ def clamp_opacity(value):
     except (TypeError, ValueError):
         return DEFAULTS["opacity"]
     return round(min(OPACITY_MAX, max(OPACITY_MIN, value)), 2)
+
+
+TASKBAR_ALLOWANCE = 80  # pywebview screens are whole monitors; leave room for a taskbar/dock and title bar
+
+
+def fit_to_screens(settings, screens):
+    """Return (x, y, width, height) that fit on one of screens [(sx, sy, sw, sh), ...].
+
+    x/y None means "let the window system place it". A saved position whose top-left area is
+    not on any screen (monitor unplugged) is dropped. The size is reduced to fit the screen.
+    """
+    x, y, w, h = settings.get("x"), settings.get("y"), int(settings["width"]), int(settings["height"])
+    screens = [tuple(int(v) for v in sc) for sc in screens if sc and sc[2] > 0 and sc[3] > 0]
+    if not screens:
+        return x, y, w, h
+    target = None
+    if x is not None and y is not None:
+        for sc in screens:
+            sx, sy, sw, sh = sc
+            if sx <= x + 40 < sx + sw and sy <= y + 10 < sy + sh:
+                target = sc
+                break
+        if target is None:
+            x = y = None
+    sx, sy, sw, sh = target or screens[0]
+    w = max(min(MIN_W, sw), min(w, sw))
+    h = max(min(MIN_H, sh), min(h, sh - TASKBAR_ALLOWANCE))
+    if x is not None:
+        x = int(min(max(x, sx), sx + sw - w))
+        y = int(min(max(y, sy), sy + sh - TASKBAR_ALLOWANCE - h))
+        y = max(y, sy)
+    return x, y, w, h
 
 
 def split_url(url):
@@ -118,21 +154,34 @@ def free_port():
         return s.getsockname()[1]
 
 
-def start_streamlit(port):
+def start_streamlit(port, log_path=LOG_PATH):
     cmd = [sys.executable, "-m", "streamlit", "run", APP_PATH,
            "--server.address", "127.0.0.1", "--server.port", str(port),
            "--server.headless", "true", "--browser.gatherUsageStats", "false"]
     flags = 0x08000000 if IS_WINDOWS else 0  # CREATE_NO_WINDOW: no extra console window
-    return subprocess.Popen(cmd, cwd=BASE_DIR, creationflags=flags,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    log = open(log_path, "w", encoding="utf-8", errors="replace")
+    try:
+        proc = subprocess.Popen(cmd, cwd=BASE_DIR, creationflags=flags, stdout=log, stderr=subprocess.STDOUT)
+    except Exception:
+        log.close()
+        raise
+    proc.log_file = log
+    return proc
+
+
+def read_log_tail(path=LOG_PATH, limit=2000):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()[-limit:]
+    except OSError:
+        return ""
 
 
 def wait_for_server(base_url, proc=None, timeout=90):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if proc is not None and proc.poll() is not None:
-            err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
-            raise RuntimeError(f"Streamlit exited with code {proc.returncode}\n{err[-2000:]}")
+            raise RuntimeError(f"Streamlit exited with code {proc.returncode}. Log ({LOG_PATH}):\n{read_log_tail()}")
         try:
             with urllib.request.urlopen(base_url + "/_stcore/health", timeout=2) as r:
                 if r.status == 200:
@@ -144,13 +193,17 @@ def wait_for_server(base_url, proc=None, timeout=90):
 
 
 def stop_process(proc):
-    if proc is None or proc.poll() is not None:
+    if proc is None:
         return
-    proc.terminate()
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    log = getattr(proc, "log_file", None)
+    if log and not log.closed:
+        log.close()
 
 
 # ---------------------------------------------------------------------------
@@ -232,13 +285,6 @@ class Win32Overlay:
         self.visible = not self.visible
         self.user32.ShowWindow(self.hwnd, self.SW_SHOWNOACTIVATE if self.visible else self.SW_HIDE)
 
-    def monitor_contains(self, x, y):
-        """True if point (x, y) is on a connected monitor."""
-        pt = self.wintypes.POINT(int(x), int(y))
-        MONITOR_DEFAULTTONULL = 0
-        self.user32.MonitorFromPoint.restype = self.wintypes.HMONITOR
-        return bool(self.user32.MonitorFromPoint(pt, MONITOR_DEFAULTTONULL))
-
     # -- hotkeys -----------------------------------------------------------
     def run_hotkeys(self, bindings):
         """bindings: {(mods, vk): callback}. Blocks; run in a thread."""
@@ -287,6 +333,8 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if not 0 <= args.port <= 65535:
+        sys.exit(f"[overlay] --port must be 0-65535 (0 = pick a free port), got {args.port}")
 
     try:
         import webview
@@ -305,9 +353,9 @@ def main(argv=None):
 
     settings = dict(DEFAULTS) if args.reset else load_settings(args.settings)
     if args.width:
-        settings["width"] = max(320, args.width)
+        settings["width"] = max(MIN_W, args.width)
     if args.height:
-        settings["height"] = max(300, args.height)
+        settings["height"] = max(MIN_H, args.height)
     if args.opacity is not None:
         settings["opacity"] = clamp_opacity(args.opacity)
 
@@ -320,7 +368,7 @@ def main(argv=None):
     else:
         port = args.port or free_port()
         base_url, page_url = split_url(f"http://127.0.0.1:{port}")
-        print(f"[overlay] starting app at {base_url} ...")
+        print(f"[overlay] starting app at {base_url} (log: {LOG_PATH}) ...")
         proc = start_streamlit(port)
         atexit.register(stop_process, proc)
     try:
@@ -330,14 +378,16 @@ def main(argv=None):
         sys.exit(f"[overlay] {e}")
 
     win32 = Win32Overlay(settings["opacity"]) if IS_WINDOWS else None
-    x, y = settings["x"], settings["y"]
-    if x is not None and y is not None and win32 and not win32.monitor_contains(x + 40, y + 10):
-        x = y = None  # saved position is on a monitor that is no longer connected
+    try:
+        screens = [(sc.x, sc.y, sc.width, sc.height) for sc in webview.screens]
+    except Exception:  # screen info is not available on every backend
+        screens = []
+    x, y, width, height = fit_to_screens(settings, screens)
 
     window = webview.create_window(
         WINDOW_TITLE, url=page_url,
-        width=settings["width"], height=settings["height"], x=x, y=y,
-        on_top=not args.no_on_top, min_size=(320, 300), background_color="#030712",
+        width=width, height=height, x=x, y=y,
+        on_top=not args.no_on_top, min_size=(MIN_W, MIN_H), background_color="#030712",
     )
 
     def on_closing():
