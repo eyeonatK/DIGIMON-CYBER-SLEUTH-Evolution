@@ -1,10 +1,9 @@
 import streamlit as st
-import pandas as pd
-import heapq
-import re
 import os
-import json
 import base64
+
+import digimon_core as core
+from digimon_core import BASE_DIR, find_optimal_path, portrait_slug, filter_skills, load_json
 
 # --- 1. 기본 페이지 설정 ---
 st.set_page_config(
@@ -14,25 +13,12 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
 # --- 2. 다국어 사전 파일 로드 (locales.json & digimon_names_ko.json) ---
-KO_JSON_PATH = os.path.join(BASE_DIR, "digimon_names_ko.json")
-if os.path.exists(KO_JSON_PATH):
-    with open(KO_JSON_PATH, "r", encoding="utf-8") as f:
-        KO_NAME_DICT = json.load(f)
-else:
-    KO_NAME_DICT = {}
-
-LOCALES_PATH = os.path.join(BASE_DIR, "locales.json")
-if os.path.exists(LOCALES_PATH):
-    with open(LOCALES_PATH, "r", encoding="utf-8") as f:
-        LOCALE_TEXT = json.load(f)
-else:
-    LOCALE_TEXT = {
-        "KO": {"sys_title": "DIGIMON STORY: CYBER SLEUTH", "sys_sub": "최적 진화/퇴화 경로 & 디지몬 도감 및 스킬 계승 탐색기"},
-        "EN": {"sys_title": "DIGIMON STORY: CYBER SLEUTH", "sys_sub": "Evolution Route Solver, Field Guide & Skill Inheritance"}
-    }
+KO_NAME_DICT = load_json(os.path.join(BASE_DIR, "digimon_names_ko.json"), {})
+LOCALE_TEXT = load_json(os.path.join(BASE_DIR, "locales.json"), {
+    "KO": {"sys_title": "DIGIMON STORY: CYBER SLEUTH", "sys_sub": "최적 진화/퇴화 경로 & 디지몬 도감 및 스킬 계승 탐색기"},
+    "EN": {"sys_title": "DIGIMON STORY: CYBER SLEUTH", "sys_sub": "Evolution Route Solver, Field Guide & Skill Inheritance"}
+})
 
 # --- 3. UI/CSS 디자인 시스템 ---
 st.markdown("""
@@ -761,251 +747,21 @@ if 'selected_skill_search' not in st.session_state:
 # --- 5. 초상화 이미지 로더 ---
 @st.cache_data
 def get_digimon_img_data(name):
-    slug = name.lower()
-    slug = re.sub(r'\(blk\)', 'black', slug)
-    slug = re.sub(r'\(blue\)', 'blue', slug)
-    slug = re.sub(r'[^a-z0-9]+', '-', slug).strip('-')
-    
+    slug = portrait_slug(name)
     local_path = os.path.join(BASE_DIR, "assets", "portraits", f"{slug}.png")
     if os.path.exists(local_path):
         with open(local_path, "rb") as img_f:
             b64 = base64.b64encode(img_f.read()).decode('utf-8')
             return f"data:image/png;base64,{b64}"
-            
+
     return f"https://www.grindosaur.com/img/games/digimon-story-cyber-sleuth/icons/{slug}-icon.png"
 
-def safe_int(val):
-    if pd.isna(val) or val is None: return 0
-    val_str = str(val).replace('%', '').strip()
-    try: return int(float(val_str))
-    except ValueError: return 0
-
-# --- 6. 스킬 분류기 (광역/단일, 카테고리 태깅) ---
-def classify_skill(name, desc, sk_type, power):
-    desc_low = str(desc).lower()
-    name_low = str(name).lower()
-    
-    # 1. 공격 범위 (Scope)
-    is_aoe = any(x in desc_low for x in ['all foes', 'all enem', 'all battle member', 'all allies', 'all party', 'all member', 'all dead', 'all ally'])
-    scope = "AoE" if is_aoe else "Single"
-    
-    # 2. 효과 카테고리 (Categories)
-    categories = []
-    
-    # Penetrating (관통)
-    if 'penetrat' in desc_low:
-        categories.append('Penetrating')
-        
-    # Status effects (상태이상)
-    status_keywords = ['poison', 'paraly', 'sleep', 'panic', 'stun', 'bug', 'dot', 'death', 'confus', 'crystal', 'character reversal', 'reversal']
-    if any(k in desc_low for k in status_keywords) or any(k in name_low for k in ['reversal', 'venom', 'poison', 'paraly', 'sleep', 'panic', 'stun', 'dot']):
-        categories.append('Status')
-        
-    # Buffs (버프)
-    buff_keywords = ['increase', 'boost', 'charge', 'double damage', 'raises', 'increase atk', 'increase def', 'increase int', 'increase spd', 'increase eva', 'increase crt', 'acceleration boost']
-    if any(k in desc_low for k in buff_keywords) or any(k in name_low for k in ['charge', 'boost', 'aura', 'buff', 'acceleration']):
-        categories.append('Buff')
-        
-    # Debuffs (디버프)
-    debuff_keywords = ['reduce', 'lower', 'break', 'decrease', 'prevents', 'prevent stat', 'support end', 'dispel buff']
-    if any(k in desc_low for k in debuff_keywords) or any(k in name_low for k in ['break', 'support end']):
-        categories.append('Debuff')
-        
-    # Healing / Recovery / Revive / Dispel (회복/부활/해제)
-    heal_keywords = ['restore', 'heal', 'reviv', 'recover', 'remove basic debuff', 'cure', 'dispel', 'aura', 'perfect revival', 'final aura', 'heal basic debuff']
-    if any(k in desc_low for k in heal_keywords) or any(k in name_low for k in ['heal', 'aura', 'reviv', 'cure', 'dispel', 'restore']):
-        categories.append('Heal')
-        
-    # Attack (공격)
-    if power > 0 or 'attack' in desc_low or 'damage' in desc_low or sk_type in ['Physical', 'Magic']:
-        categories.append('Attack')
-        
-    if not categories:
-        categories.append('Support')
-        
-    return scope, categories
-
-# --- 7. 엑셀 데이터 로딩 & 전방향/역방향 관계도 매핑 ---
+# --- 6. 데이터 로딩 (로직은 digimon_core.py) ---
 @st.cache_data
 def load_all_data():
-    df_evo = pd.read_csv(os.path.join(BASE_DIR, 'Digivolutions.xls'), sep=';').dropna(subset=['Digivolves from', 'Digivolves to'])
-    df_digimon = pd.read_csv(os.path.join(BASE_DIR, 'Digimon.xls'), sep=';')
-    df_req = pd.read_csv(os.path.join(BASE_DIR, 'Digivolution Requirements.xls'), sep=';')
-    df_skills = pd.read_csv(os.path.join(BASE_DIR, 'Skills.xls'), sep=';')
-    df_sbd = pd.read_csv(os.path.join(BASE_DIR, 'Skills by Digimon.xls'), sep=';')
-    
-    stage_map = dict(zip(df_digimon['Digimon'], df_digimon['Stage']))
-    attr_map = dict(zip(df_digimon['Digimon'], df_digimon['Attribute']))
-    
-    req_map = {}
-    hm_mon_set = set()
-    for _, row in df_req.iterrows():
-        digimon_name = str(row['Digimon']).strip()
-        cond = str(row.get('Extra Condition', '')).strip() if pd.notna(row.get('Extra Condition')) and str(row.get('Extra Condition')).strip() != 'nan' else None
-        if cond and 'hacker' in cond.lower():
-            hm_mon_set.add(digimon_name)
-            
-        req_map[digimon_name] = {
-            'Level': safe_int(row.get('Level')),
-            'HP': safe_int(row.get('HP')),
-            'SP': safe_int(row.get('SP')),
-            'ATK': safe_int(row.get('ATK')),
-            'DEF': safe_int(row.get('DEF')),
-            'INT': safe_int(row.get('INT')),
-            'SPD': safe_int(row.get('SPD')),
-            'ABI': safe_int(row.get('ABI')),
-            'CAM': safe_int(row.get('CAM')),
-            'Extra': cond
-        }
-        
-    nx_mon_set = set()
-    digimon_stats = {}
-    for _, row in df_digimon.iterrows():
-        mon = str(row['Digimon']).strip()
-        if 'nx' in mon.lower():
-            nx_mon_set.add(mon)
-            
-        digimon_stats[mon] = {
-            'Number': safe_int(row.get('Number')),
-            'Stage': str(row.get('Stage', '')).strip(),
-            'Type': str(row.get('Type', '')).strip(),
-            'Attribute': str(row.get('Attribute', '')).strip(),
-            'Memory': safe_int(row.get('Memory')),
-            'Equip Slots': safe_int(row.get('Equip Slots')),
-            'lv1': {
-                'HP': safe_int(row.get('HP lvl 1')), 'SP': safe_int(row.get('SP lvl 1')),
-                'ATK': safe_int(row.get('ATK lvl 1')), 'DEF': safe_int(row.get('DEF lvl 1')),
-                'INT': safe_int(row.get('INT lvl 1')), 'SPD': safe_int(row.get('SPD lvl 1'))
-            },
-            'lv50': {
-                'HP': safe_int(row.get('HP lvl 50')), 'SP': safe_int(row.get('SP lvl 50')),
-                'ATK': safe_int(row.get('ATK lvl 50')), 'DEF': safe_int(row.get('DEF lvl 50')),
-                'INT': safe_int(row.get('INT lvl 50')), 'SPD': safe_int(row.get('SPD lvl 50'))
-            },
-            'lv99': {
-                'HP': safe_int(row.get('HP lvl 99')), 'SP': safe_int(row.get('SP lvl 99')),
-                'ATK': safe_int(row.get('ATK lvl 99')), 'DEF': safe_int(row.get('DEF lvl 99')),
-                'INT': safe_int(row.get('INT lvl 99')), 'SPD': safe_int(row.get('SPD lvl 99'))
-            }
-        }
-    
-    # 스킬 사전 구축
-    skills_dict = {}
-    for _, row in df_skills.iterrows():
-        s_raw = str(row['Skill']).strip()
-        s_clean = s_raw.replace("'", "").replace('"', '').lower()
-        desc = str(row.get('Description', '')).strip()
-        sk_type = str(row.get('Type', '')).strip()
-        power = safe_int(row.get('Power'))
-        sp = safe_int(row.get('SP Cost'))
-        attr = str(row.get('Attribute', '')).strip()
-        inheritable = str(row.get('Inheritable', '')).strip().lower() == 'yes'
-        
-        scope, categories = classify_skill(s_raw, desc, sk_type, power)
-        
-        skills_dict[s_clean] = {
-            'name': s_raw,
-            'clean_name': s_clean,
-            'sp': sp,
-            'type': sk_type,
-            'power': power,
-            'attr': attr,
-            'inheritable': inheritable,
-            'desc': desc,
-            'scope': scope,
-            'categories': categories,
-            'teachers': []
-        }
-
-    typo_map = {
-        'commet hammer ii': 'comet hammer ii',
-        'chronobreaker': 'chrono breaker'
-    }
-
-    # 디지몬별 스킬 매핑 & 스킬별 습득 디지몬(teachers) 역방향 매핑
-    digimon_skills = {}
-    for _, row in df_sbd.iterrows():
-        mon = str(row['Digimon']).strip()
-        raw_sname = str(row['Skill']).strip().replace("'", "").replace('"', '').lower()
-        clean_sname = typo_map.get(raw_sname, raw_sname)
-        
-        sk_info = skills_dict.get(clean_sname, {
-            'name': str(row['Skill']).strip(), 'clean_name': clean_sname, 'sp': 0, 'type': 'Unknown', 'power': 0,
-            'attr': 'Neutral', 'inheritable': False, 'desc': '', 'scope': 'Single', 'categories': ['Support'], 'teachers': []
-        })
-        lv = safe_int(row.get('Level'))
-        
-        if mon not in digimon_skills:
-            digimon_skills[mon] = {'signature': [], 'inheritable': []}
-        if sk_info['inheritable']:
-            digimon_skills[mon]['inheritable'].append((lv, sk_info))
-        else:
-            digimon_skills[mon]['signature'].append((lv, sk_info))
-            
-        # 스킬별 습득 디지몬 등록
-        if clean_sname in skills_dict:
-            skills_dict[clean_sname]['teachers'].append({
-                'digimon': mon,
-                'level': lv,
-                'stage': stage_map.get(mon, 'Unknown'),
-                'attr': attr_map.get(mon, 'Neutral'),
-                'memory': digimon_stats.get(mon, {}).get('Memory', 0)
-            })
-    
-    # 진화 그래프 및 계통도 (이전 진화 전 / 다음 진화 후)
-    g_undirected = {}
-    evo_from_map = {}
-    evo_to_map = {}
-    digimon_set = set()
-    
-    for _, row in df_evo.iterrows():
-        src = str(row['Digivolves from']).strip()
-        dst = str(row['Digivolves to']).strip()
-        digimon_set.update([src, dst])
-        
-        if src not in g_undirected: g_undirected[src] = []
-        if dst not in g_undirected: g_undirected[dst] = []
-        g_undirected[src].append((dst, 'Evolve'))
-        g_undirected[dst].append((src, 'Devolve'))
-        
-        if dst not in evo_from_map: evo_from_map[dst] = []
-        evo_from_map[dst].append(src)
-        
-        if src not in evo_to_map: evo_to_map[src] = []
-        evo_to_map[src].append(dst)
-        
-    return sorted(list(digimon_set)), stage_map, attr_map, req_map, g_undirected, digimon_stats, digimon_skills, hm_mon_set, nx_mon_set, evo_from_map, evo_to_map, skills_dict
+    return core.load_all_data(BASE_DIR)
 
 all_digimon_list, stage_map, attr_map, req_map, g_undirected, digimon_stats, digimon_skills, hm_mon_set, nx_mon_set, evo_from_map, evo_to_map, all_skills_dict = load_all_data()
-
-STAGE_MIN_LEVELS = {
-    'Baby': 1, 'In-Training': 5, 'Rookie': 9, 'Champion': 15,
-    'Ultimate': 28, 'Mega': 50, 'Ultra': 65, 'Armor': 14
-}
-
-def get_evolution_level_cost(mon, stage_map, req_map):
-    req = req_map.get(mon, {})
-    lv = req.get('Level', 0)
-    if lv > 0:
-        return lv
-    stg = stage_map.get(mon, 'Rookie')
-    return STAGE_MIN_LEVELS.get(stg, 10)
-
-def find_optimal_path(graph, start, target, stage_map, req_map, blocked_total_set=set()):
-    pq = [(0, start, [(start, 'Start', 0)])]
-    visited = {}
-    while pq:
-        cost, curr, path = heapq.heappop(pq)
-        if curr in visited and visited[curr] <= cost: continue
-        visited[curr] = cost
-        if curr == target: return cost, path
-        for nxt, move_type in graph.get(curr, []):
-            if nxt in blocked_total_set and nxt != target: continue
-            edge_cost = 1 if move_type == 'Devolve' else get_evolution_level_cost(nxt, stage_map, req_map)
-            new_cost = cost + edge_cost
-            if nxt not in visited or new_cost < visited[nxt]:
-                heapq.heappush(pq, (new_cost, nxt, path + [(nxt, move_type, edge_cost)]))
-    return None, None
 
 def ban_digimon(mon_name):
     if mon_name not in st.session_state.blocked_list:
@@ -1601,67 +1357,17 @@ with tab_skill:
         ]
         cat_sel = st.selectbox(L["filter_category"], cat_options, key="sk_filter_category")
 
-    # 한글 스킬명 / 효과 검색 키워드 매핑
-    ko_sk_keywords = {
-        "가속": "acceleration", "부스트": "boost", "리버설": "reversal", "반전": "reversal",
-        "부활": "revival", "퍼펙트": "perfect", "오라": "aura", "차지": "charge",
-        "필드": "field", "가디언": "guardian", "어택": "attack", "멘탈": "mental",
-        "스피드": "speed", "디스펠": "dispel", "힐": "heal", "독": "poison",
-        "베놈": "venom", "마비": "paraly", "수면": "sleep", "혼란": "panic",
-        "스턴": "stun", "도트": "dot", "관통": "penetrat", "메테오": "meteor"
-    }
-
-    query_alias = search_sk_query
-    for ko_k, en_v in ko_sk_keywords.items():
-        if ko_k in query_alias:
-            query_alias = query_alias.replace(ko_k, en_v)
-
-    # 필터링 로직
-    filtered_skills = []
-    for clean_name, s in all_skills_dict.items():
-        s_name = s['name']
-        s_desc = s['desc']
-        s_attr_trans = L["attr"].get(s['attr'], s['attr'])
-        
-        # 1. 텍스트 검색
-        if search_sk_query:
-            match_name = search_sk_query in s_name.lower() or query_alias in clean_name
-            match_desc = search_sk_query in s_desc.lower() or query_alias in s_desc.lower()
-            if not match_name and not match_desc:
-                continue
-                
-        # 2. 계승 여부 필터
-        if inh_sel == L["inh_only"] and not s['inheritable']:
-            continue
-        if inh_sel == L["inh_sig"] and s['inheritable']:
-            continue
-            
-        # 3. 범위 필터
-        if scope_sel == L["scope_aoe"] and s['scope'] != 'AoE':
-            continue
-        if scope_sel == L["scope_single"] and s['scope'] != 'Single':
-            continue
-            
-        # 4. 속성 필터
-        if attr_sk_sel != L["all_option"] and s_attr_trans != attr_sk_sel:
-            continue
-            
-        # 5. 카테고리 필터
-        if cat_sel != L["cat_all"]:
-            cat_match = False
-            if cat_sel == L["cat_attack"] and 'Attack' in s['categories']: cat_match = True
-            elif cat_sel == L["cat_penetrating"] and 'Penetrating' in s['categories']: cat_match = True
-            elif cat_sel == L["cat_buff"] and 'Buff' in s['categories']: cat_match = True
-            elif cat_sel == L["cat_debuff"] and 'Debuff' in s['categories']: cat_match = True
-            elif cat_sel == L["cat_status"] and 'Status' in s['categories']: cat_match = True
-            elif cat_sel == L["cat_heal"] and 'Heal' in s['categories']: cat_match = True
-            if not cat_match:
-                continue
-                
-        filtered_skills.append(s)
+    # 필터링 로직 (digimon_core.filter_skills): 화면 라벨 -> 원본 값으로 변환
+    inh_code = {L["inh_only"]: "inheritable", L["inh_all"]: "all", L["inh_sig"]: "signature"}[inh_sel]
+    scope_code = {L["scope_aoe"]: "AoE", L["scope_single"]: "Single"}.get(scope_sel)
+    attr_code = {v: k for k, v in L["attr"].items()}.get(attr_sk_sel)
+    cat_code = {
+        L["cat_attack"]: "Attack", L["cat_penetrating"]: "Penetrating", L["cat_buff"]: "Buff",
+        L["cat_debuff"]: "Debuff", L["cat_status"]: "Status", L["cat_heal"]: "Heal"
+    }.get(cat_sel)
 
     # 정렬: 계승 가능 스킬 우선 -> 이름순
-    filtered_skills.sort(key=lambda x: (not x['inheritable'], x['name']))
+    filtered_skills = filter_skills(all_skills_dict, search_sk_query, inh_code, scope_code, attr_code, cat_code)
 
     if not filtered_skills:
         st.warning(L["no_results"])
