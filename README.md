@@ -103,7 +103,7 @@ pip install -r requirements.txt -r requirements-overlay.txt   # pywebview 추가
 python overlay.py
 ```
 * Windows 10/11에는 필요한 Edge WebView2 런타임이 보통 이미 설치되어 있습니다.
-* 주요 옵션: `--width 440 --height 860`, `--opacity 0.9`, `--no-hotkeys`, `--no-on-top`, `--reset`(저장된 위치·크기 초기화), `--url http://127.0.0.1:8501`(이미 실행 중인 앱에 연결). 전체 목록은 `python overlay.py --help`.
+* 주요 옵션: `--width 440 --height 860`, `--opacity 0.9`, `--no-hotkeys`, `--no-on-top`, `--reset`(저장된 위치·크기·투명도를 기본값으로), `--url http://127.0.0.1:8501`(이미 실행 중인 앱에 연결). 전체 목록은 `python overlay.py --help`.
 * 단축키가 다른 프로그램과 겹치면 해당 단축키만 건너뛰고 터미널에 알려 줍니다. 예: `--hotkey-toggle ctrl+alt+o`
 
 ### 5. 테스트 실행
