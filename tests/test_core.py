@@ -39,6 +39,18 @@ class TestDataLoading(unittest.TestCase):
         self.assertEqual(len(DATA.all_digimon_list), 336)    # Digimon that appear in Digivolutions.xls
         self.assertEqual(len(DATA.nx_mon_set), 5)
 
+    def test_no_nan_text_in_digimon_fields(self):
+        for mon, st in DATA.digimon_stats.items():
+            for field in ('Stage', 'Type', 'Attribute'):
+                with self.subTest(mon=mon, field=field):
+                    self.assertNotIn(st[field].lower(), ('nan', ''))
+        for mon, stage in DATA.stage_map.items():
+            self.assertIsInstance(stage, str, mon)
+        self.assertEqual(DATA.stage_map['OmniShoutmon'], 'Unknown')
+        for sk in DATA.skills_dict.values():
+            for t in sk['teachers']:
+                self.assertNotEqual(str(t['stage']).lower(), 'nan', t)
+
     def test_graph_is_symmetric(self):
         for src, edges in DATA.graph.items():
             for dst, move in edges:

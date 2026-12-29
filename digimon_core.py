@@ -126,6 +126,9 @@ def load_all_data(base_dir=BASE_DIR):
     df_skills = pd.read_csv(os.path.join(base_dir, 'Skills.xls'), sep=';')
     df_sbd = pd.read_csv(os.path.join(base_dir, 'Skills by Digimon.xls'), sep=';')
 
+    # 빈 칸(NaN)이 화면에 'nan'으로 나오지 않게 채움 (예: Shoutmon, OmniShoutmon은 Stage가 비어 있음)
+    df_digimon = df_digimon.fillna({'Stage': 'Unknown', 'Attribute': 'Unknown', 'Type': 'Unknown'})
+
     stage_map = dict(zip(df_digimon['Digimon'], df_digimon['Stage']))
     attr_map = dict(zip(df_digimon['Digimon'], df_digimon['Attribute']))
 
