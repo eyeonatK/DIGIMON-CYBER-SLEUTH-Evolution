@@ -828,7 +828,9 @@ def reset_blocked():
 # 오버레이 모드에서는 사이드바 대신 화면 맨 위 접이식 ⚙ 패널에 같은 내용을 넣습니다.
 if OVERLAY:
     st.markdown("<div class='overlay-title'>⚡ CYBER SLEUTH // OVERLAY</div>", unsafe_allow_html=True)
-    side = st.expander(LOCALE_TEXT.get(st.session_state.lang, LOCALE_TEXT["EN"]).get("overlay_settings", "⚙ Settings"))
+    # key가 있어야 언어를 바꿔 제목이 달라져도 패널이 열린 상태를 유지함
+    side = st.expander(LOCALE_TEXT.get(st.session_state.lang, LOCALE_TEXT["EN"]).get("overlay_settings", "⚙ Settings"),
+                       key="overlay_settings_panel")
 else:
     side = st.sidebar
 
