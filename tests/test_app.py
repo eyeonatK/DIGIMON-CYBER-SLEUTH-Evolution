@@ -7,13 +7,15 @@ from streamlit.testing.v1 import AppTest
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
 
 
-def run_app(lang="EN", overlay=None, blocked=None, pinned=None):
+def run_app(lang="EN", overlay=None, blocked=None, pinned=None, guide=None):
     # Only the first run is used: AppTest fails re-running this app because it cannot
     # re-read selectboxes that use format_func ("'WarGreymon' is not in list").
     at = AppTest.from_file(APP, default_timeout=120)
     at.session_state.lang = lang
     if blocked is not None:
         at.session_state.blocked_list = list(blocked)
+    if guide is not None:
+        at.session_state.selected_digi_search = guide
     if pinned is not None:
         at.session_state.pinned_route = pinned
     if overlay is not None:
@@ -49,6 +51,20 @@ class TestAppRuns(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertNotIn(first[0], ban_names(at))
         self.assertEqual(len([b for b in at.button if b.key and b.key.startswith("unban_sb_")]), 1)
+
+    def test_excluded_digimon_cannot_become_start_or_target(self):
+        # NX Digimon are not in the route search; the guide must still show them, without set buttons
+        at = run_app("EN", "1", guide="Omnimon NX")
+        self.assertFalse(at.exception, at.exception)
+        guide_box = [s for s in at.selectbox if s.key and s.key.startswith("digi_search_guide_sb_")][0]
+        self.assertEqual(guide_box.value, "Omnimon NX")
+        self.assertEqual(len(guide_box.options), 341)
+        set_btns = [b for b in at.button if b.key and b.key.startswith("btn_set_")]
+        self.assertEqual(len(set_btns), 2)
+        self.assertTrue(all(b.disabled for b in set_btns))
+        # a normal Digimon keeps them enabled
+        at = run_app("EN", None, guide="Agumon")
+        self.assertFalse(any(b.disabled for b in at.button if b.key and b.key.startswith("btn_set_")))
 
     def pinned(self, start, target, done):
         import digimon_core as core

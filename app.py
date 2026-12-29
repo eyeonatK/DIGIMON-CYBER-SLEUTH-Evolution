@@ -1314,8 +1314,8 @@ with tab_router:
 # TAB 2: 📖 디지몬 도감 검색 (Digimon Encyclopedia / Field Guide)
 # ==============================================================================
 with tab_digi:
-    # 도감 번호순(#001~)으로 정렬된 전체 디지몬 목록
-    guide_digimon_list = sorted(all_digimon_list, key=lambda m: digimon_stats.get(m, {}).get('Number', 9999))
+    # 도감 번호순(#001~)으로 정렬된 전체 디지몬 목록 (진화 관계가 없는 NX 디지몬 5종도 포함해 341종)
+    guide_digimon_list = sorted(set(digimon_stats) | set(all_digimon_list), key=lambda m: (digimon_stats.get(m, {}).get('Number', 9999), m))
     
     if st.session_state.selected_digi_search not in guide_digimon_list:
         st.session_state.selected_digi_search = guide_digimon_list[0]
@@ -1385,13 +1385,15 @@ with tab_digi:
     </div>
     """, unsafe_allow_html=True)
 
-    # 진화루트 출발/목표 연동 버튼
+    # 진화루트 출발/목표 연동 버튼 (경로 탐색에서 빠진 디지몬은 비활성화: 눌러도 기본값으로 되돌아가기 때문)
+    routable = selected_mon in digimon_list
+    route_help = None if routable else L["not_routable"]
     btn_c1, btn_c2 = st.columns(2)
     with btn_c1:
-        if st.button(L["btn_set_start"], key=f"btn_set_start_{selected_mon}", on_click=set_start_digimon, args=(selected_mon,), use_container_width=True):
+        if st.button(L["btn_set_start"], key=f"btn_set_start_{selected_mon}", on_click=set_start_digimon, args=(selected_mon,), disabled=not routable, help=route_help, use_container_width=True):
             st.success(L["msg_set_start_success"].format(name=d_name, nav=L['nav_router']))
     with btn_c2:
-        if st.button(L["btn_set_target"], key=f"btn_set_target_{selected_mon}", on_click=set_target_digimon, args=(selected_mon,), use_container_width=True):
+        if st.button(L["btn_set_target"], key=f"btn_set_target_{selected_mon}", on_click=set_target_digimon, args=(selected_mon,), disabled=not routable, help=route_help, use_container_width=True):
             st.success(L["msg_set_target_success"].format(name=d_name, nav=L['nav_router']))
 
     st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
@@ -1633,10 +1635,12 @@ with tab_skill:
                     
                 with t_col3:
                     if st.button(view_label, key=f"view_digi_{t_mon}_{t_idx}", help=L["btn_view_digimon"], on_click=set_guide_digimon, args=(t_mon,), use_container_width=True):
-                        st.info(L["msg_view_digi_info"].format(name=t_name, nav=L['nav_digimon_search']))
+                        # 오버레이의 좁은 아이콘 칸 대신 화면 구석 알림으로 표시
+                        (st.toast if OVERLAY else st.info)(L["msg_view_digi_info"].format(name=t_name, nav=L['nav_digimon_search']))
                         
                 with t_col4:
-                    if st.button(target_label, key=f"set_route_{t_mon}_{t_idx}", help=L["btn_set_target"], on_click=set_target_digimon, args=(t_mon,), use_container_width=True):
-                        st.success(L["msg_set_target_success"].format(name=t_name, nav=L['nav_router']))
+                    t_routable = t_mon in digimon_list
+                    if st.button(target_label, key=f"set_route_{t_mon}_{t_idx}", help=L["btn_set_target"] if t_routable else L["not_routable"], on_click=set_target_digimon, args=(t_mon,), disabled=not t_routable, use_container_width=True):
+                        (st.toast if OVERLAY else st.success)(L["msg_set_target_success"].format(name=t_name, nav=L['nav_router']))
                         
                 st.markdown("<div style='height:1px; background:rgba(56,189,248,0.1); margin:4px 0 10px 0;'></div>", unsafe_allow_html=True)

@@ -101,6 +101,7 @@
     "pinned_done": "🎉 목표 디지몬 도달!",
     "pinned_reset_btn": "체크 초기화",
     "pinned_differs": "고정된 경로는 지금 선택한 출발/목표와 다릅니다. 고정 해제 후 다시 고정하면 바뀝니다.",
+    "not_routable": "경로 탐색에서 제외된 디지몬입니다 (NX 디지몬, 또는 '해커스 메모리 클리어 조건 제외' 필터).",
     "stage": {
       "Baby": "유아기",
       "In-Training": "유년기",
@@ -231,6 +232,7 @@
     "pinned_done": "🎉 Target Digimon reached!",
     "pinned_reset_btn": "Clear checks",
     "pinned_differs": "The pinned route differs from the current start/target. Unpin and pin again to replace it.",
+    "not_routable": "This Digimon is excluded from route search (NX Digimon, or the \"Hacker's Memory\" filter).",
     "stage": {
       "Baby": "Baby",
       "In-Training": "In-Training",
