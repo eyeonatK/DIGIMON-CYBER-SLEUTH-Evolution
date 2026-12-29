@@ -1488,7 +1488,10 @@ with tab_skill:
         scope_sel = st.selectbox(L["filter_scope"], scope_options, key="sk_filter_scope")
         
     with sk_col4:
-        attr_sk_options = [L["all_option"]] + list(L["attr"].values())
+        # 스킬에 실제로 있는 속성만 표시 (백신/데이터/바이러스/프리는 디지몬 속성이라 스킬 검색 결과가 항상 0건)
+        skill_attrs = {sk['attr'] for sk in all_skills_dict.values()}
+        attr_sk_options = [L["all_option"]] + [v for k, v in L["attr"].items() if k in skill_attrs] \
+            + sorted(a for a in skill_attrs if a not in L["attr"])
         attr_sk_sel = st.selectbox(L["filter_attr"], attr_sk_options, key="sk_filter_attr")
         
     with sk_col5:
@@ -1506,7 +1509,7 @@ with tab_skill:
     # 필터링 로직 (digimon_core.filter_skills): 화면 라벨 -> 원본 값으로 변환
     inh_code = {L["inh_only"]: "inheritable", L["inh_all"]: "all", L["inh_sig"]: "signature"}[inh_sel]
     scope_code = {L["scope_aoe"]: "AoE", L["scope_single"]: "Single"}.get(scope_sel)
-    attr_code = {v: k for k, v in L["attr"].items()}.get(attr_sk_sel)
+    attr_code = None if attr_sk_sel == L["all_option"] else {v: k for k, v in L["attr"].items()}.get(attr_sk_sel, attr_sk_sel)
     cat_code = {
         L["cat_attack"]: "Attack", L["cat_penetrating"]: "Penetrating", L["cat_buff"]: "Buff",
         L["cat_debuff"]: "Debuff", L["cat_status"]: "Status", L["cat_heal"]: "Heal"

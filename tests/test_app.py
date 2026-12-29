@@ -66,6 +66,17 @@ class TestAppRuns(unittest.TestCase):
         at = run_app("EN", None, guide="Agumon")
         self.assertFalse(any(b.disabled for b in at.button if b.key and b.key.startswith("btn_set_")))
 
+    def test_skill_attribute_filter_lists_only_skill_attributes(self):
+        import digimon_core as core
+        skills = core.load_all_data().skills_dict
+        for lang in ("EN", "KO"):
+            with self.subTest(lang=lang):
+                at = run_app(lang)
+                box = [s for s in at.selectbox if s.key == "sk_filter_attr"][0]
+                opts = box.options[1:]  # first is "all"
+                self.assertEqual(len(opts), len({sk['attr'] for sk in skills.values()}))
+                self.assertNotIn("Vaccine" if lang == "EN" else "백신", opts)
+
     def pinned(self, start, target, done):
         import digimon_core as core
         d = core.load_all_data()
