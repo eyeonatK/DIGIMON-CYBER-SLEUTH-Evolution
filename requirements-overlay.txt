@@ -1,0 +1,4 @@
+# Extra packages for the always-on-top overlay window (overlay.py).
+# Install the app packages too: pip install -r requirements.txt -r requirements-overlay.txt
+# Tested with pywebview 6.2.1 on Windows 11 (uses the Edge WebView2 runtime).
+pywebview>=6.2
