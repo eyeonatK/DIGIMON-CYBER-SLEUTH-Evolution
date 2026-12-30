@@ -110,6 +110,7 @@ python overlay.py
 ```bash
 python -m unittest discover -s tests
 ```
+* Pull Request와 `main` push 때 GitHub Actions(`.github/workflows/tests.yml`)가 같은 테스트를 Windows·Linux, Python 3.10·3.12에서 실행합니다. 테스트에는 pywebview가 필요 없습니다.
 
 ---
 
@@ -117,6 +118,7 @@ python -m unittest discover -s tests
 
 ```text
 DIGIMON-CYBER-SLEUTH-Evolution/
+├── .github/workflows/tests.yml # CI: Windows·Linux × Python 3.10·3.12 테스트
 ├── .streamlit/
 │   └── config.toml             # 서버 전역 다크 테마 및 Streamlit 환경설정
 ├── assets/
