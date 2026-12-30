@@ -1,7 +1,7 @@
 # ⚡ DIGIMON STORY: CYBER SLEUTH // Evolution Router & Field Guide
 
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 **디지몬 스토리: 사이버 슬루스 / 해커스 메모리 (Digimon Story: Cyber Sleuth / Hacker's Memory)** 의 **최적 진화/퇴화 경로 계산기**, **공식 디지몬 도감**, 그리고 **스킬 계승 & 전수 탐색기**를 제공하는 웹 애플리케이션입니다.
