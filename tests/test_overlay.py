@@ -32,14 +32,36 @@ class TestSettings(unittest.TestCase):
                 self.assertEqual(overlay.load_settings(self.path), overlay.DEFAULTS)
 
     def test_bad_values_are_ignored_or_clamped(self):
-        self.write(json.dumps({"width": 10, "height": "big", "x": True, "y": -1200, "opacity": 7, "extra": 1}))
+        self.write(json.dumps({"width": 10, "height": "big", "x": 5, "y": -1200, "opacity": 7, "extra": 1}))
         s = overlay.load_settings(self.path)
         self.assertEqual(s["width"], 320)                         # raised to the minimum
         self.assertEqual(s["height"], overlay.DEFAULTS["height"])  # string ignored
-        self.assertIsNone(s["x"])                                 # bool is not a coordinate
-        self.assertEqual(s["y"], -1200)                           # negative is valid (left/upper monitor)
+        self.assertEqual((s["x"], s["y"]), (5, -1200))            # negative is valid (left/upper monitor)
         self.assertEqual(s["opacity"], overlay.OPACITY_MAX)
         self.assertNotIn("extra", s)
+
+    def test_position_needs_both_x_and_y(self):
+        for saved in ({"x": True, "y": -1200}, {"x": 100, "y": None}, {"x": 100}, {"y": 100},
+                      {"x": 100, "y": "5"}, {"x": float("nan"), "y": 5}):
+            with self.subTest(saved=saved):
+                self.write(json.dumps(saved))
+                s = overlay.load_settings(self.path)
+                self.assertEqual((s["x"], s["y"]), (None, None))
+                overlay.fit_to_screens(s, [(0, 0, 1280, 800)])  # must not raise
+
+    def test_non_finite_and_huge_numbers_are_ignored(self):
+        # json.dumps writes Infinity / NaN; json.load reads them (and 1e400) back as floats
+        for text in ('{"width": Infinity, "height": -Infinity, "x": NaN, "y": 0, "opacity": NaN}',
+                     '{"width": 1e400, "height": 1e300, "x": 1e9, "y": 1e9, "opacity": 1e400}'):
+            with self.subTest(text=text):
+                self.write(text)
+                s = overlay.load_settings(self.path)
+                self.assertEqual(s, overlay.DEFAULTS)
+
+    def test_float_values_become_ints(self):
+        self.write(json.dumps({"width": 500.7, "height": 700.2, "x": 10.5, "y": -3.9, "opacity": 0.55}))
+        s = overlay.load_settings(self.path)
+        self.assertEqual(s, {"width": 500, "height": 700, "x": 10, "y": -3, "opacity": 0.55})
 
     def test_round_trip(self):
         want = {"width": 500, "height": 700, "x": 10, "y": 20, "opacity": 0.6}
@@ -111,6 +133,11 @@ class TestFitToScreens(unittest.TestCase):
         self.assertEqual((w, h), (300, 250))  # never larger than the screen
         self.assertEqual(self.fit([]), (None, None, 440, 860))
         self.assertEqual(self.fit([(0, 0, 0, 0)]), (None, None, 440, 860))
+
+    def test_half_position_is_dropped(self):
+        self.assertEqual(self.fit([self.MAIN], x=50, height=600), (None, None, 440, 600))
+        self.assertEqual(self.fit([self.MAIN], y=50, height=600), (None, None, 440, 600))
+        self.assertEqual(self.fit([], x=50), (None, None, 440, 860))
 
 
 class TestUrls(unittest.TestCase):

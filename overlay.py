@@ -18,6 +18,7 @@ appear on top of it; exclusive fullscreen covers every overlay window.
 import argparse
 import atexit
 import json
+import math
 import os
 import socket
 import subprocess
@@ -39,6 +40,7 @@ IS_WINDOWS = sys.platform == "win32"
 DEFAULTS = {"width": 440, "height": 860, "x": None, "y": None, "opacity": 0.92}
 OPACITY_MIN, OPACITY_MAX, OPACITY_STEP = 0.3, 1.0, 0.1
 MIN_W, MIN_H = 320, 300  # smallest window size
+MAX_COORD = 100_000  # saved numbers beyond this are treated as broken
 
 # Virtual-key codes / modifiers for RegisterHotKey
 MODS = {"ctrl": 0x0002, "shift": 0x0004, "alt": 0x0001, "win": 0x0008}
@@ -59,10 +61,15 @@ def load_settings(path=SETTINGS_PATH):
             saved = json.load(f)
         if isinstance(saved, dict):
             for k in DEFAULTS:
-                if isinstance(saved.get(k), (int, float)) and not isinstance(saved.get(k), bool):
-                    settings[k] = saved[k]
+                v = saved.get(k)
+                # json reads Infinity / NaN / 1e400 as floats: accept only finite, sane numbers
+                if (isinstance(v, (int, float)) and not isinstance(v, bool)
+                        and math.isfinite(v) and abs(v) <= MAX_COORD):
+                    settings[k] = int(v) if k != "opacity" else v
     except (OSError, ValueError):
         pass
+    if settings["x"] is None or settings["y"] is None:  # a position needs both
+        settings["x"] = settings["y"] = None
     settings["width"] = max(MIN_W, int(settings["width"]))
     settings["height"] = max(MIN_H, int(settings["height"]))
     settings["opacity"] = clamp_opacity(settings["opacity"])
@@ -95,6 +102,8 @@ def fit_to_screens(settings, screens):
     not on any screen (monitor unplugged) is dropped. The size is reduced to fit the screen.
     """
     x, y, w, h = settings.get("x"), settings.get("y"), int(settings["width"]), int(settings["height"])
+    if x is None or y is None:
+        x = y = None
     screens = [tuple(int(v) for v in sc) for sc in screens if sc and sc[2] > 0 and sc[3] > 0]
     if not screens:
         return x, y, w, h
@@ -285,6 +294,12 @@ class Win32Overlay:
         self.visible = not self.visible
         self.user32.ShowWindow(self.hwnd, self.SW_SHOWNOACTIVATE if self.visible else self.SW_HIDE)
 
+    def is_minimized_or_maximized(self):
+        """True when the window's current size/position is not its normal one (do not save it)."""
+        if not self.hwnd:
+            return False
+        return bool(self.user32.IsIconic(self.hwnd) or self.user32.IsZoomed(self.hwnd))
+
     # -- hotkeys -----------------------------------------------------------
     def run_hotkeys(self, bindings):
         """bindings: {(mods, vk): callback}. Blocks; run in a thread."""
@@ -391,10 +406,12 @@ def main(argv=None):
     )
 
     def on_closing():
-        try:
-            settings.update(width=window.width, height=window.height, x=window.x, y=window.y)
-        except Exception:
-            pass
+        # A minimized window reports a caption-bar size at -32000: keep the last normal geometry
+        if not (win32 and win32.is_minimized_or_maximized()):
+            try:
+                settings.update(width=window.width, height=window.height, x=window.x, y=window.y)
+            except Exception:
+                pass
         if win32:
             settings["opacity"] = win32.opacity
             win32.stop_hotkeys()
