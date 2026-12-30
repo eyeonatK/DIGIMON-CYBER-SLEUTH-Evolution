@@ -108,6 +108,18 @@ class TestChecklistHelpers(unittest.TestCase):
         self.assertEqual(core.next_open_step([True, False, False]), 1)
         self.assertEqual(core.next_open_step([True, False, True]), 1)  # an unchecked step in the middle counts
 
+    def test_route_matches(self):
+        path = [("A", "Start", 0), ("B", "Evolve", 20), ("C", "Devolve", 1)]
+        steps = [["B", "Evolve", 20], ["C", "Devolve", 1]]
+        self.assertTrue(core.route_matches(steps, path))
+        self.assertTrue(core.route_matches([["B", "Evolve", 99], ["C", "Devolve", 1]], path))  # cost ignored
+        self.assertFalse(core.route_matches([["B", "Evolve", 20]], path))                       # shorter
+        self.assertFalse(core.route_matches([["X", "Evolve", 20], ["C", "Devolve", 1]], path))  # other Digimon
+        self.assertFalse(core.route_matches([["B", "Devolve", 20], ["C", "Devolve", 1]], path))  # other move
+        self.assertFalse(core.route_matches(steps, None))                                       # no route now
+        self.assertFalse(core.route_matches(steps, []))
+        self.assertTrue(core.route_matches([], [("A", "Start", 0)]))
+
 
 class TestFindOptimalPath(unittest.TestCase):
     def path(self, s, t, blocked=None):

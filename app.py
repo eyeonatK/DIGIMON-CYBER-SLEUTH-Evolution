@@ -1052,6 +1052,18 @@ def pinned_step_label(i, mon, move):
             label += f" — {reqs}"
     return label
 
+def current_route():
+    """(cost, path) for the selected start/target with bans and filters, or (None, None)."""
+    s, t = st.session_state.start_mon, st.session_state.target_mon
+    if s == t:
+        return None, None
+    blocked_total_set = set(st.session_state.blocked_list).union(excluded_filter_set)
+    return find_optimal_path(g_undirected, s, t, stage_map, req_map, blocked_total_set)
+
+def pinned_is_current(pr, start, target, path):
+    """Pinned route is the one shown now: same start/target and same steps (bans/filters included)."""
+    return (pr["start"], pr["target"]) == (start, target) and core.route_matches(pr["steps"], path)
+
 def render_pinned_route():
     pr = st.session_state.get("pinned_route")
     if not pr or not pr["steps"]:
@@ -1074,7 +1086,7 @@ def render_pinned_route():
             st.button(L["pinned_reset_btn"], key="pin_clear_btn", on_click=clear_pinned_checks, use_container_width=True)
         with b2:
             st.button(L["unpin_route_btn"], key="pin_unpin_btn", on_click=unpin_route, use_container_width=True)
-        if (pr["start"], pr["target"]) != (st.session_state.start_mon, st.session_state.target_mon):
+        if not pinned_is_current(pr, st.session_state.start_mon, st.session_state.target_mon, current_route()[1]):
             st.caption(L["pinned_differs"])
 
 # --- 10. 메인 배너 ---
@@ -1154,9 +1166,8 @@ with tab_router:
     if start_mon == target_mon:
         st.warning(L["same_alert"])
     else:
-        blocked_total_set = set(st.session_state.blocked_list).union(excluded_filter_set)
-        cost_opt, path_opt = find_optimal_path(g_undirected, start_mon, target_mon, stage_map, req_map, blocked_total_set)
-        
+        cost_opt, path_opt = current_route()
+
         if path_opt:
             evo_count = sum(1 for _, move, _ in path_opt if move == "Evolve")
             dev_count = sum(1 for _, move, _ in path_opt if move == "Devolve")
@@ -1182,9 +1193,9 @@ with tab_router:
             </div>
             """, unsafe_allow_html=True)
 
-            # 경로 고정 버튼 (이미 같은 경로가 고정돼 있으면 숨김)
+            # 경로 고정 버튼 (지금 경로가 이미 고정돼 있으면 숨김. 밴·필터로 경로가 바뀌면 다시 보임)
             pinned = st.session_state.get("pinned_route")
-            if not pinned or (pinned["start"], pinned["target"]) != (start_mon, target_mon):
+            if not pinned or not pinned_is_current(pinned, start_mon, target_mon, path_opt):
                 st.button(L["pin_route_btn"], key="pin_route_btn", on_click=pin_route,
                           args=(start_mon, target_mon, path_opt), use_container_width=True)
 

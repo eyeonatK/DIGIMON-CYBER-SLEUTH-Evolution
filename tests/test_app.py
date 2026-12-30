@@ -96,6 +96,16 @@ class TestAppRuns(unittest.TestCase):
                 self.assertEqual([c.value for c in checks], pr["done"])
                 self.assertTrue(any("Next step: 02" in m.value for m in at.markdown))
                 self.assertNotIn("pin_route_btn", [b.key for b in at.button])  # same route: no pin button
+                self.assertFalse(any("differs" in c.value for c in at.caption))
+
+    def test_pinned_route_after_ban_can_be_replaced(self):
+        # Same start/target, but a ban changes the route: the old pin must be flagged and re-pinnable
+        pr = self.pinned("Keramon", "Angewomon", lambda n: [False] * n)
+        middle = pr["steps"][0][0]
+        at = run_app("EN", "1", blocked=[middle], pinned=pr)
+        self.assertFalse(at.exception, at.exception)
+        self.assertTrue(any("differs" in c.value for c in at.caption))
+        self.assertIn("pin_route_btn", [b.key for b in at.button])
 
     def test_pinned_all_done_and_differs(self):
         pr = self.pinned("Agumon", "Greymon", lambda n: [True] * n)

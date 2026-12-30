@@ -327,6 +327,14 @@ def next_open_step(done):
     return None
 
 
+def route_matches(steps, path):
+    """True if pinned steps ([mon, move, cost], start excluded) are the same moves as path
+    (find_optimal_path result, start included). Costs are not compared."""
+    if not path:
+        return False
+    return [tuple(s[:2]) for s in steps] == [tuple(p[:2]) for p in path[1:]]
+
+
 # --- 스킬 검색 ---
 def expand_ko_query(query):
     """Replace Korean keywords in a lower-cased query with their English words."""
